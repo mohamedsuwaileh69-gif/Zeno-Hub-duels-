@@ -1,0 +1,126 @@
+-- [[ ZENO DUELS- OPTIMIZED & FIXED ]]
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+-- Character References
+local character, humanoid, rootPart
+local function refreshChar()
+    character = player.Character or player.CharacterAdded:Wait()
+    humanoid = character:WaitForChild("Humanoid")
+    rootPart = character:WaitForChild("HumanoidRootPart")
+end
+refreshChar()
+
+-- Config System
+local CONFIG_FILE = "ZenoDuels_Fixed.json"
+local function canSave() return (writefile and readfile and isfile) end
+
+local Config = {
+    SpeedBoost = false, BoostSpeed = 27,
+    SpinBot = false, SpinSpeed = 50,
+    GravityControl = false, Gravity = Workspace.Gravity,
+    HopPower = 50, AntiRagdoll = true,
+    Protect = false, AutoGrab = false, InfiniteJump = false,
+    Keybinds = {
+        SpeedBoost = "V", SpinBot = "N", GravityControl = "G",
+        Protect = "P", AutoGrab = "T", InfiniteJump = "I"
+    }
+}
+
+-- [[ PHYSICS MODULES ]]
+local speedConnection, spinAV, spinPartAtt
+local alignPos, alignOri, targetAtt, followAtt
+
+local function cleanupProtect()
+    if alignPos then alignPos:Destroy() alignPos = nil end
+    if alignOri then alignOri:Destroy() alignOri = nil end
+    if targetAtt then targetAtt:Destroy() targetAtt = nil end
+    if followAtt then followAtt:Destroy() followAtt = nil end
+end
+
+local function setProtect(state)
+    Config.Protect = state
+    cleanupProtect()
+    if not state then 
+        if humanoid then humanoid.AutoRotate = true humanoid.WalkSpeed = 16 end
+        return 
+    end
+    
+    refreshChar()
+    humanoid.AutoRotate = false
+    
+    targetAtt = Instance.new("Attachment", rootPart)
+    followAtt = Instance.new("Attachment", Workspace.Terrain)
+    
+    alignPos = Instance.new("AlignPosition")
+    alignPos.Attachment0 = targetAtt
+    alignPos.Attachment1 = followAtt
+    alignPos.MaxForce = 1000000 -- Increased for better "stick"
+    alignPos.Responsiveness = 50
+    alignPos.Parent = rootPart
+    
+    alignOri = Instance.new("AlignOrientation")
+    alignOri.Attachment0 = targetAtt
+    alignOri.Attachment1 = followAtt
+    alignOri.Responsiveness = 50
+    alignOri.Parent = rootPart
+end
+
+-- Heartbeat Logic
+RunService.Heartbeat:Connect(function(dt)
+    if Config.Protect and followAtt then
+        local bestTarget, minDist = nil, 70
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= player and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                local dist = (rootPart.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                if dist < minDist then
+                    minDist = dist
+                    bestTarget = p.Character.HumanoidRootPart
+                end
+            end
+        end
+        
+        if bestTarget then
+            -- Offset slightly behind or below to prevent collision jitter
+            followAtt.WorldCFrame = bestTarget.CFrame * CFrame.new(0, 0, 2)
+            local tool = character:FindFirstChildWhichIsA("Tool")
+            if tool then tool:Activate() end
+        end
+    end
+    
+    if Config.SpeedBoost and humanoid.MoveDirection.Magnitude > 0 then
+        rootPart.AssemblyLinearVelocity = Vector3.new(
+            humanoid.MoveDirection.X * Config.BoostSpeed,
+            rootPart.AssemblyLinearVelocity.Y,
+            humanoid.MoveDirection.Z * Config.BoostSpeed
+        )
+    end
+end)
+
+-- [[ AUTO GRAB FIX ]]
+task.spawn(function()
+    while task.wait(0.1) do
+        if not Config.AutoGrab then continue end
+        local plots = Workspace:FindFirstChild("Plots")
+        if not plots then continue end
+        
+        for _, obj in pairs(plots:GetDescendants()) do
+            if obj:IsA("ProximityPrompt") and obj.Enabled and obj.ActionText == "Steal" then
+                local dist = (rootPart.Position - obj.Parent.Position).Magnitude
+                if dist <= obj.MaxActivationDistance then
+                    fireproximityprompt(obj)
+                    task.wait(0.2) -- Prevent spam exhaust
+                end
+            end
+        end
+    end
+end)
+
+print("Zeno Duels Fixed & Loaded.")
